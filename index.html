@@ -250,8 +250,10 @@
       });
 
       document.getElementById("ingredients-list").innerHTML = ingHtml.join("");
-      document.getElementById("compare-body").innerHTML = compareHtml.join("");
-
+      //document.getElementById("compare-body").innerHTML = compareHtml.join("");
+      const cmp = document.getElementById("compare-body");
+      if (cmp) cmp.innerHTML = compareHtml.join("");
+      
       document.getElementById("steps-list").innerHTML = currentRecipe.steps.map((s) => {
         const sec = s.timestamp_sec || 0;
         const dur = s.duration_min ? ` <span style="color:var(--muted);font-size:12px;">(~${esc(trimNum(s.duration_min, 1))} min)</span>` : "";
