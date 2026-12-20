@@ -32,7 +32,13 @@
     .range { font-size: 12px; color: #7a3e00; margin-top: 2px; }
     .reason { font-size: 12px; color: var(--muted); margin-top: 2px; }
     .evidence-img { width: 120px; border-radius: 8px; margin-top: 6px; border: 1px solid #e0c9b5; cursor: pointer; display: block; }
-    .step-thumb { width: 90px; border-radius: 6px; margin-top: 6px; border: 1px solid #e0c9b5; cursor: pointer; display: block; }
+    .moment-box { margin-top: 8px; }
+    .moment-frame { width: 100%; max-width: 420px; border-radius: 10px; border: 1px solid #e0c9b5; display: block; }
+    .moment-box iframe, .moment-box video { width: 100%; max-width: 420px; aspect-ratio: 16 / 9; border: none; border-radius: 10px; background: #000; display: block; }
+    .speak-btn { background: #fff; color: var(--accent); border: 2px solid var(--accent); margin-bottom: 16px; }
+    .step-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 8px; }
+    .step-actions .moment-btn { margin-top: 0; }
+    .moment-btn { width: auto; margin-top: 8px; padding: 6px 12px; font-size: 13px; background: #fff1e6; color: var(--accent); border: 1px solid #f5c6a0; border-radius: 8px; }
     .step-card { border-left: 4px solid var(--accent); padding: 8px 12px; margin: 10px 0; background: #fffaf5; border-radius: 0 8px 8px 0; }
     .cue { font-size: 13px; color: #7a3e00; margin-top: 4px; }
     .ts-link { font-size: 12px; color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
@@ -43,11 +49,11 @@
 </head>
 <body>
   <div class="container">
-    <h1>Andaaz Se</h1>
+    <h1>🥕 Andaaz Se</h1>
     <div class="subtitle">Reconstruct winter &amp; festive recipes from silent Shorts or "thoda sa" videos—with honest estimates &amp; Smart Scaling.</div>
 
     <div class="card">
-      <input id="yt-url" type="text" placeholder="Paste YouTube or Shorts link..." />
+      <input id="yt-url" type="text" placeholder="Paste YouTube or Shorts link (e.g. Gajar ka Halwa)..." />
       <div style="text-align:center;font-size:12px;color:#888;margin:4px 0 8px;">— OR upload a video file (extracts real evidence frames) —</div>
       <input id="video-file" type="file" accept="video/*" />
       <button id="go-btn">Reconstruct Recipe</button>
@@ -74,6 +80,8 @@
           <div id="scale-notes" style="font-size:12px;color:#7a3e00;margin-top:4px;"></div>
         </div>
 
+        <button type="button" id="speak-all" class="speak-btn" data-speak="all">🔊 Listen to quick summary</button>
+
         <h3>Ingredients (Smart Scaled)</h3>
         <div class="legend">
           <span class="badge stated" style="margin-left:0">stated in video</span>
@@ -83,12 +91,14 @@
         </div>
         <div id="ingredients-list"></div>
 
-        <!-- <h3 style="margin-top:18px;">Naive Multiply vs. Smart Scaling</h3> 
+        <!--
+        <h3 style="margin-top:18px;">Naive Multiply vs. Smart Scaling</h3>
         <div style="font-size:12px;color:var(--muted);">Try sliding to <strong>20 servings</strong> to see why salt, spices, and ghee shouldn't just be multiplied.</div>
         <table>
           <thead><tr><th>Ingredient</th><th>Tag</th><th>Naive</th><th>Smart Engine</th></tr></thead>
           <tbody id="compare-body"></tbody>
-        </table> -->
+        </table>
+        -->
 
         <h3 style="margin-top:18px;">Step-by-Step + Sensory Cues</h3>
         <div id="steps-list"></div>
@@ -177,6 +187,10 @@
       }
     }
     document.addEventListener("click", (e) => {
+      const mb = e.target.closest("[data-moment]");
+      if (mb) { toggleMoment(Number(mb.dataset.moment)); return; }
+      const sp = e.target.closest("[data-speak]");
+      if (sp) { toggleSpeak(sp.dataset.speak); return; }
       const el = e.target.closest("[data-seek]");
       if (el) {
         e.preventDefault();
@@ -194,9 +208,9 @@
       document.getElementById("servings-val").textContent = target;
 
       const notes = [];
-      if (ratio > 1 && target >= 16) notes.push("Large batch: cook in 2 batches so the kadhai doesn't overcrowd.");
-      if (ratio > 1 && target >= 12) notes.push("Expect extra simmering/bhunai time (+10–15 min).");
-      if (ratio > 1 && target >= 10) notes.push("Spices & salt scaled sub-linearly so flavors stay balanced.");
+      if (ratio > 1 && target >= 16) notes.push("⚠️ Large batch: cook in 2 batches so the kadhai doesn't overcrowd.");
+      if (ratio > 1 && target >= 12) notes.push("⏱️ Expect extra simmering/bhunai time (+10–15 min).");
+      if (ratio > 1 && target >= 10) notes.push("🧂 Spices & salt scaled sub-linearly so flavors stay balanced.");
       document.getElementById("scale-notes").textContent = notes.length
         ? notes.join(" ")
         : (ratio === 1 ? "Original batch size." : "Standard batch scaling active.");
@@ -250,23 +264,212 @@
       });
 
       document.getElementById("ingredients-list").innerHTML = ingHtml.join("");
-      //document.getElementById("compare-body").innerHTML = compareHtml.join("");
       const cmp = document.getElementById("compare-body");
       if (cmp) cmp.innerHTML = compareHtml.join("");
-      
-      document.getElementById("steps-list").innerHTML = currentRecipe.steps.map((s) => {
-        const sec = s.timestamp_sec || 0;
+
+    }
+
+    // ---------- steps: rendered once per recipe, each with an inline "watch this moment" viewer ----------
+    let openMomentIdx = null;
+
+    // Whole-second start/end of the clip for step i: from its timestamp to the next step's
+    function momentRange(i) {
+      const steps = currentRecipe.steps;
+      const start = Math.max(0, Math.floor(Number(steps[i].timestamp_sec) || 0));
+      let end = Math.floor(Number(steps[i + 1] && steps[i + 1].timestamp_sec) || 0);
+      if (end <= start + 3) end = start + 12;   // next step unknown or too close
+      end = Math.min(end, start + 25);          // keep the clip short
+      return [start, end];
+    }
+    function momentFrameHtml(i) {
+      const s = currentRecipe.steps[i];
+      return s.evidence_frame
+        ? `<img class="moment-frame" src="${esc(s.evidence_frame)}" alt="frame at ${mmss(s.timestamp_sec || 0)}" />` : "";
+    }
+    function momentLabel(i) { return `▶ Watch this moment (${mmss(momentRange(i)[0])})`; }
+
+    function closeMoment(i) {
+      const box = document.getElementById(`moment-${i}`);
+      const btn = document.querySelector(`[data-moment="${i}"]`);
+      if (box) box.innerHTML = momentFrameHtml(i);
+      if (btn) btn.textContent = momentLabel(i);
+    }
+
+    function toggleMoment(i) {
+      if (openMomentIdx !== null) {          // only one clip open at a time
+        const prev = openMomentIdx;
+        openMomentIdx = null;
+        closeMoment(prev);
+        if (prev === i) return;
+      }
+      const box = document.getElementById(`moment-${i}`);
+      const btn = document.querySelector(`[data-moment="${i}"]`);
+      if (!box) return;
+      const [start, end] = momentRange(i);
+      if (currentRecipe.video_url) {
+        box.innerHTML = `<video controls autoplay playsinline src="${esc(currentRecipe.video_url)}#t=${start},${end}"></video>`;
+      } else if (currentRecipe.video_id) {
+        box.innerHTML = `<iframe src="https://www.youtube.com/embed/${encodeURIComponent(currentRecipe.video_id)}?start=${start}&amp;end=${end}&amp;autoplay=1&amp;playsinline=1&amp;rel=0&amp;origin=${encodeURIComponent(location.origin)}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+      } else {
+        return;
+      }
+      if (btn) btn.textContent = "✕ Close";
+      openMomentIdx = i;
+    }
+
+    function renderSteps() {
+      openMomentIdx = null;
+      const canPlay = !!(currentRecipe.video_url || currentRecipe.video_id);
+      document.getElementById("steps-list").innerHTML = currentRecipe.steps.map((s, i) => {
         const dur = s.duration_min ? ` <span style="color:var(--muted);font-size:12px;">(~${esc(trimNum(s.duration_min, 1))} min)</span>` : "";
-        const thumb = s.evidence_frame
-          ? `<img class="step-thumb" src="${esc(s.evidence_frame)}" data-seek="${sec}" alt="frame at ${mmss(sec)}" />` : "";
         return `
           <div class="step-card">
-            <div><strong>Step ${esc(s.step_number)}:</strong> ${esc(s.instruction)}${dur}
-              <a href="#" class="ts-link" data-seek="${sec}">▶ ${mmss(sec)}</a></div>
+            <div><strong>Step ${esc(s.step_number)}:</strong> ${esc(s.instruction)}${dur}</div>
             ${s.sensory_cue ? `<div class="cue"><strong>Sensory Cue:</strong> ${esc(s.sensory_cue)}</div>` : ""}
-            ${thumb}
+            <div class="moment-box" id="moment-${i}">${momentFrameHtml(i)}</div>
+            <div class="step-actions">
+            ${canPlay ? `<button type="button" class="moment-btn" data-moment="${i}">${momentLabel(i)}</button>` : ""}
+            <button type="button" class="moment-btn" data-speak="${i}">🔊 Read step</button>
+            ${currentRecipe.video_id && !currentRecipe.video_url ? `<a class="ts-link" style="margin-left:8px;" href="https://www.youtube.com/watch?v=${encodeURIComponent(currentRecipe.video_id)}&t=${momentRange(i)[0]}s" target="_blank" rel="noopener">Open on YouTube ↗</a>` : ""}
+            </div>
           </div>`;
       }).join("");
+    }
+
+    // ---------- voice summary (browser text-to-speech) ----------
+    const SPEECH_OK = "speechSynthesis" in window && "SpeechSynthesisUtterance" in window;
+    let voices = [];
+    let speakToken = 0;
+    let speakingKey = null;   // "all", a step index, or null
+
+    function loadVoices() { if (SPEECH_OK) voices = window.speechSynthesis.getVoices() || []; }
+    if (SPEECH_OK) {
+      loadVoices();
+      if (window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener("voiceschanged", loadVoices);
+    }
+    function pickVoice() {
+      const norm = (v) => (v.lang || "").replace("_", "-").toLowerCase();
+      return voices.find((v) => norm(v) === "en-in")
+          || voices.find((v) => norm(v) === "en-gb")
+          || voices.find((v) => norm(v).startsWith("en"))
+          || null;
+    }
+
+    const UNIT_WORDS = {
+      g: ["gram", "grams"], kg: ["kilogram", "kilograms"], ml: ["millilitre", "millilitres"], l: ["litre", "litres"],
+      tsp: ["teaspoon", "teaspoons"], tbsp: ["tablespoon", "tablespoons"], cup: ["cup", "cups"], cups: ["cup", "cups"],
+      piece: ["piece", "pieces"],
+    };
+    function spokenNumber(t) {
+      return t.replace(/(\d)\s*½/g, "$1 and a half").replace(/(\d)\s*¼/g, "$1 and a quarter")
+              .replace(/(\d)\s*¾/g, "$1 and three quarters")
+              .replace(/^½$/, "half").replace(/^¼$/, "a quarter").replace(/^¾$/, "three quarters");
+    }
+    function spokenQty(n, unit) {
+      const [num, u] = qtyParts(n, unit);
+      if (num.startsWith("a pinch")) return "a pinch of";
+      const words = UNIT_WORDS[(u || "").toLowerCase()];
+      const single = ["1", "½", "¼", "¾"].includes(num);
+      const unitWord = words ? words[single ? 0 : 1] : u;
+      if (words && num === "½") return `half a ${unitWord}`;
+      if (words && num === "¼") return `a quarter ${unitWord}`;
+      if (words && num === "¾") return `three quarters of a ${unitWord}`;
+      return `${spokenNumber(num)} ${unitWord}`.trim();
+    }
+    const clean = (t) => String(t || "").trim().replace(/[.\s]+$/, "");
+
+    // Split text into sentence-sized pieces (long utterances get cut off on some phones)
+    function sentenceChunks(text, max = 200) {
+      const sentences = text.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [text];
+      const out = [];
+      let cur = "";
+      sentences.forEach((sn) => {
+        sn = sn.trim();
+        if (!sn) return;
+        if (cur && (cur + " " + sn).length > max) { out.push(cur); cur = sn; }
+        else cur = cur ? cur + " " + sn : sn;
+      });
+      if (cur) out.push(cur);
+      return out;
+    }
+    function packList(items, max = 170) {
+      const out = [];
+      let cur = "";
+      items.forEach((it) => {
+        if (cur && (cur + ", " + it).length > max) { out.push(cur + ","); cur = it; }
+        else cur = cur ? cur + ", " + it : it;
+      });
+      if (cur) out.push(cur + ".");
+      return out;
+    }
+    function stepSpeech(s) {
+      let t = `Step ${s.step_number}. ${clean(s.instruction)}.`;
+      if (s.sensory_cue) t += ` Look for: ${clean(s.sensory_cue)}.`;
+      return sentenceChunks(t);
+    }
+
+    function buildSpokenSummary() {
+      const original = Math.max(1, Number(document.getElementById("orig-servings").value) || 1);
+      const target = Number(document.getElementById("servings-slider").value);
+      const ratio = target / original;
+      const shown = [], hidden = [];
+      let anyEstimate = false;
+      currentRecipe.ingredients.forEach((ing) => {
+        if (ing.source_type === "not_shown" || !(ing.base_amount > 0)) { hidden.push(ing.name); return; }
+        const q = spokenQty(scaleAmount(ing.base_amount, ratio, ing.scale_type), ing.unit);
+        if (ing.source_type === "estimated") anyEstimate = true;
+        const approx = ing.source_type === "estimated" && q !== "a pinch of" ? "about " : "";
+        shown.push(`${approx}${q} ${ing.name}`);
+      });
+      const chunks = [`${currentRecipe.title}, for ${target} ${target === 1 ? "person" : "people"}.`, "Ingredients."];
+      chunks.push(...packList(shown));
+      if (hidden.length) chunks.push(`Amounts not shown in the video: ${hidden.join(", ")}.`);
+      chunks.push("Method.");
+      currentRecipe.steps.forEach((s) => chunks.push(...stepSpeech(s)));
+      if (anyEstimate) chunks.push("Some amounts are estimates, so taste and adjust.");
+      return chunks;
+    }
+
+    function updateSpeakButtons() {
+      document.querySelectorAll("[data-speak]").forEach((b) => {
+        const key = b.dataset.speak;
+        const active = speakingKey !== null && String(speakingKey) === key;
+        b.textContent = active ? "⏹ Stop" : (key === "all" ? "🔊 Listen to quick summary" : "🔊 Read step");
+      });
+    }
+    function stopSpeech() {
+      speakToken++;
+      speakingKey = null;
+      if (SPEECH_OK) window.speechSynthesis.cancel();
+      updateSpeakButtons();
+    }
+    function speakChunks(chunks, key) {
+      stopSpeech();
+      const token = ++speakToken;
+      speakingKey = key;
+      updateSpeakButtons();
+      const voice = pickVoice();
+      let idx = 0;
+      const next = () => {
+        if (token !== speakToken) return;
+        if (idx >= chunks.length) { speakingKey = null; updateSpeakButtons(); return; }
+        const u = new SpeechSynthesisUtterance(chunks[idx++]);
+        if (voice) { u.voice = voice; u.lang = voice.lang; } else { u.lang = "en-IN"; }
+        u.rate = 0.95;
+        u.onend = next;
+        u.onerror = () => { if (token === speakToken) { speakingKey = null; updateSpeakButtons(); } };
+        window.speechSynthesis.speak(u);
+      };
+      setTimeout(next, 60);   // small delay after cancel() avoids dropped speech in Chrome
+    }
+    function toggleSpeak(key) {
+      if (!SPEECH_OK) {
+        document.getElementById("status").textContent = "Voice isn't supported in this browser.";
+        return;
+      }
+      if (speakingKey !== null && String(speakingKey) === String(key)) { stopSpeech(); return; }
+      if (key === "all") speakChunks(buildSpokenSummary(), "all");
+      else speakChunks(stepSpeech(currentRecipe.steps[Number(key)]), key);
     }
 
     document.getElementById("servings-slider").addEventListener("input", renderRecipe);
@@ -306,7 +509,8 @@
         if (data.video_url) {
           embed.innerHTML = `<video id="local-player" controls playsinline style="width:100%;max-height:320px;border-radius:10px;background:#000;" src="${esc(data.video_url)}"></video>`;
         } else if (data.video_id) {
-          embed.innerHTML = `<iframe id="yt-player" width="100%" height="240" style="border-radius:10px;border:none;" src="https://www.youtube.com/embed/${encodeURIComponent(data.video_id)}?enablejsapi=1&playsinline=1" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+          embed.innerHTML = `<iframe id="yt-player" width="100%" height="240" style="border-radius:10px;border:none;" src="https://www.youtube.com/embed/${encodeURIComponent(data.video_id)}?enablejsapi=1&playsinline=1&origin=${encodeURIComponent(location.origin)}" referrerpolicy="strict-origin-when-cross-origin" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+            <div style="font-size:12px;margin-top:6px;"><a class="ts-link" href="https://www.youtube.com/watch?v=${encodeURIComponent(data.video_id)}" target="_blank" rel="noopener">Video not playing here? Open on YouTube ↗</a></div>`;
         } else {
           embed.innerHTML = "";
         }
@@ -318,6 +522,8 @@
           data.servings_basis === "stated" ? "(stated in the video)" : "(our guess, edit if you know better)";
 
         renderRecipe();
+        stopSpeech();
+        renderSteps();
         document.getElementById("results").classList.remove("hidden");
         status.textContent = "";
       } catch (err) {
