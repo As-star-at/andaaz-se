@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Andaaz Se — Winter Recipe Reconstructor</title>
+  <style>
+    :root { --accent: #d84315; --bg: #fff9f4; --card: #ffffff; --text: #2a2018; --muted: #6e5c4c; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 720px; margin: 0 auto; }
+    h1 { color: var(--accent); margin-bottom: 4px; font-size: 28px; }
+    .subtitle { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+    .card { background: var(--card); border: 1px solid #f0d7c2; border-radius: 14px; padding: 16px; margin-bottom: 16px; box-shadow: 0 2px 8px rgba(0,0,0,0.04); }
+    input[type="text"], input[type="file"] { width: 100%; padding: 12px; border: 1px solid #d8bfa8; border-radius: 10px; font-size: 15px; margin-bottom: 10px; }
+    input[type="number"] { width: 72px; padding: 6px 8px; border: 1px solid #d8bfa8; border-radius: 8px; font-size: 15px; }
+    button { width: 100%; background: var(--accent); color: #fff; border: none; border-radius: 10px; padding: 12px; font-size: 16px; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: 0.6; }
+    .scaler-box { background: #fff1e6; border: 1px solid #f5c6a0; border-radius: 12px; padding: 14px; margin-bottom: 16px; }
+    .orig-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; margin-bottom: 12px; }
+    .orig-basis { font-size: 12px; color: var(--muted); }
+    .servings-num { font-size: 26px; font-weight: 800; color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); margin: 8px 0; }
+    .legend { font-size: 12px; color: var(--muted); margin: 4px 0 10px; line-height: 1.8; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; margin-left: 6px; }
+    .stated { background: #e8f5e9; color: #2e7d32; }
+    .estimated { background: #fff3e0; color: #e65100; }
+    .typical { background: #fef9c3; color: #854d0e; }
+    .not_shown { background: #f3f4f6; color: #4b5563; }
+    .ing-row { border-bottom: 1px solid #f5ebe1; padding: 10px 0; }
+    .ing-row:last-child { border-bottom: none; }
+    .range { font-size: 12px; color: #7a3e00; margin-top: 2px; }
+    .reason { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .evidence-img { width: 120px; border-radius: 8px; margin-top: 6px; border: 1px solid #e0c9b5; cursor: pointer; display: block; }
+    .step-thumb { width: 90px; border-radius: 6px; margin-top: 6px; border: 1px solid #e0c9b5; cursor: pointer; display: block; }
+    .step-card { border-left: 4px solid var(--accent); padding: 8px 12px; margin: 10px 0; background: #fffaf5; border-radius: 0 8px 8px 0; }
+    .cue { font-size: 13px; color: #7a3e00; margin-top: 4px; }
+    .ts-link { font-size: 12px; color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+    th, td { text-align: left; padding: 6px; border-bottom: 1px solid #f0dfd1; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Andaaz Se</h1>
+    <div class="subtitle">Reconstruct winter &amp; festive recipes from silent Shorts or "thoda sa" videos—with honest estimates &amp; Smart Scaling.</div>
+
+    <div class="card">
+      <input id="yt-url" type="text" placeholder="Paste YouTube or Shorts link..." />
+      <div style="text-align:center;font-size:12px;color:#888;margin:4px 0 8px;">— OR upload a video file (extracts real evidence frames) —</div>
+      <input id="video-file" type="file" accept="video/*" />
+      <button id="go-btn">Reconstruct Recipe</button>
+      <div id="status" style="font-size:13px;color:var(--muted);margin-top:8px;"></div>
+    </div>
+
+    <div id="results" class="hidden">
+      <div class="card">
+        <h2 id="dish-title" style="margin:0 0 8px;"></h2>
+        <div id="video-embed" style="margin-bottom:12px;"></div>
+
+        <div class="scaler-box">
+          <div class="orig-row">
+            <span>Original recipe serves</span>
+            <input id="orig-servings" type="number" min="1" max="100" value="4" />
+            <span>people</span>
+            <span id="orig-basis" class="orig-basis"></span>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-weight:700;">I'm cooking for</span>
+            <span class="servings-num"><span id="servings-val">4</span> people</span>
+          </div>
+          <input id="servings-slider" type="range" min="1" max="40" value="4" />
+          <div id="scale-notes" style="font-size:12px;color:#7a3e00;margin-top:4px;"></div>
+        </div>
+
+        <h3>Ingredients (Smart Scaled)</h3>
+        <div class="legend">
+          <span class="badge stated" style="margin-left:0">stated in video</span>
+          <span class="badge estimated">estimated from visuals</span>
+          <span class="badge typical">typical amount, not seen</span>
+          <span class="badge not_shown">not shown</span>
+        </div>
+        <div id="ingredients-list"></div>
+
+        <h3 style="margin-top:18px;">Naive Multiply vs. Smart Scaling</h3>
+        <div style="font-size:12px;color:var(--muted);">Try sliding to <strong>20 servings</strong> to see why salt, spices, and ghee shouldn't just be multiplied.</div>
+        <table>
+          <thead><tr><th>Ingredient</th><th>Tag</th><th>Naive</th><th>Smart Engine</th></tr></thead>
+          <tbody id="compare-body"></tbody>
+        </table>
+
+        <h3 style="margin-top:18px;">Step-by-Step + Sensory Cues</h3>
+        <div id="steps-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const API = "";
+    let currentRecipe = null;
+
+    // Scaling exponents are heuristics (not science): salt/spices and pan-coating fat grow slower than the batch.
+    const SUBLINEAR_EXP = 0.72;
+    const BY_VESSEL_EXP = 0.65;
+
+    // Always escape model/transcript text before putting it in innerHTML
+    function esc(s) {
+      return String(s ?? "").replace(/[&<>"']/g, (c) => (
+        { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+      ));
+    }
+
+    // Plain-code scaling engine (never delegated to the LLM)
+    function scaleAmount(base, ratio, scaleType) {
+      if (!(base > 0)) return 0;
+      if (scaleType === "sub-linear") return base * Math.pow(ratio, SUBLINEAR_EXP);
+      if (scaleType === "by-vessel") return base * Math.pow(ratio, BY_VESSEL_EXP);
+      return base * ratio; // linear and ratio-based
+    }
+
+    // ---------- number / unit formatting ----------
+    const FRACS = { 0.25: "¼", 0.5: "½", 0.75: "¾" };
+    function trimNum(n, d) { return String(Number(n.toFixed(d))); }
+    function quarters(n) {
+      const r = Math.round(n * 4) / 4;
+      if (r === 0) return "a pinch of";
+      const whole = Math.floor(r);
+      const frac = r - whole;
+      return (whole ? String(whole) : "") + (FRACS[frac] || "");
+    }
+    function roundStep(n) { return n >= 100 ? Math.round(n / 5) * 5 : Math.round(n); }
+
+    // returns [numberText, unitText]
+    function qtyParts(n, unit) {
+      unit = (unit || "").trim();
+      const u = unit.toLowerCase();
+      if (u === "g") return n >= 1000 ? [trimNum(n / 1000, 2), "kg"] : [String(roundStep(n)), "g"];
+      if (u === "ml") return n >= 1000 ? [trimNum(n / 1000, 2), "l"] : [String(roundStep(n)), "ml"];
+      if (["tsp", "tbsp", "cup", "cups"].includes(u)) {
+        const q = quarters(n);
+        return q.startsWith("a pinch") ? ["a pinch of", ""] : [q, unit];
+      }
+      return [trimNum(n, 1), unit];
+    }
+    function formatQty(n, unit) {
+      if (!(n > 0)) return "—";
+      const [num, u] = qtyParts(n, unit);
+      return u ? `${num} ${u}` : num;
+    }
+    function formatRange(lo, hi, unit) {
+      const [a, ua] = qtyParts(lo, unit);
+      const [b, ub] = qtyParts(hi, unit);
+      return ua === ub ? `${a}–${b} ${ua}`.trim() : `${a} ${ua} – ${b} ${ub}`;
+    }
+    function mmss(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
+    }
+
+    // ---------- player: jump to a moment in place (works on phones too) ----------
+    function seekTo(sec) {
+      const local = document.getElementById("local-player");
+      if (local) {
+        local.currentTime = sec;
+        local.play().catch(() => {});
+        local.scrollIntoView({ behavior: "smooth", block: "center" });
+        return;
+      }
+      const yt = document.getElementById("yt-player");
+      if (yt && yt.contentWindow) {
+        const send = (func, args) =>
+          yt.contentWindow.postMessage(JSON.stringify({ event: "command", func, args }), "*");
+        send("seekTo", [sec, true]);
+        send("playVideo", []);
+        yt.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+    document.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-seek]");
+      if (el) {
+        e.preventDefault();
+        seekTo(Number(el.dataset.seek) || 0);
+      }
+    });
+
+    // ---------- rendering ----------
+    function renderRecipe() {
+      if (!currentRecipe) return;
+      const original = Math.max(1, Number(document.getElementById("orig-servings").value) || 1);
+      const target = Number(document.getElementById("servings-slider").value);
+      const ratio = target / original;
+
+      document.getElementById("servings-val").textContent = target;
+
+      const notes = [];
+      if (ratio > 1 && target >= 16) notes.push("Large batch: cook in 2 batches so the kadhai doesn't overcrowd.");
+      if (ratio > 1 && target >= 12) notes.push("Expect extra simmering/bhunai time (+10–15 min).");
+      if (ratio > 1 && target >= 10) notes.push("Spices & salt scaled sub-linearly so flavors stay balanced.");
+      document.getElementById("scale-notes").textContent = notes.length
+        ? notes.join(" ")
+        : (ratio === 1 ? "Original batch size." : "Standard batch scaling active.");
+
+      const ingHtml = [];
+      const compareHtml = [];
+
+      currentRecipe.ingredients.forEach((ing) => {
+        const smart = scaleAmount(ing.base_amount, ratio, ing.scale_type);
+        const smartLo = scaleAmount(ing.min_amount, ratio, ing.scale_type);
+        const smartHi = scaleAmount(ing.max_amount, ratio, ing.scale_type);
+        const naive = ing.base_amount > 0 ? ing.base_amount * ratio : 0;
+        const sec = ing.timestamp_sec || 0;
+
+        let badgeClass = "not_shown";
+        let badgeLabel = "not shown";
+        if (ing.source_type === "stated") { badgeClass = "stated"; badgeLabel = "stated in video"; }
+        else if (ing.source_type === "estimated" && ing.basis === "seen") {
+          badgeClass = "estimated"; badgeLabel = `estimated from visuals • ${ing.confidence || "med"} conf`;
+        } else if (ing.source_type === "estimated") {
+          badgeClass = "typical"; badgeLabel = "typical amount • not seen in video";
+        }
+
+        const shown = ing.source_type !== "not_shown" && ing.base_amount > 0;
+        const amountText = shown
+          ? (ing.source_type === "estimated" ? "≈ " : "") + formatQty(smart, ing.unit)
+          : "Not shown in video";
+        const rangeHtml = shown && ing.source_type === "estimated" && smartLo > 0 && smartHi > 0 && smartLo !== smartHi
+          ? `<div class="range">likely range: ${esc(formatRange(smartLo, smartHi, ing.unit))}</div>` : "";
+        const imgHtml = ing.evidence_frame
+          ? `<img class="evidence-img" src="${esc(ing.evidence_frame)}" data-seek="${sec}" alt="evidence frame at ${mmss(sec)}" />` : "";
+        const tsHtml = ` <a href="#" class="ts-link" data-seek="${sec}">▶ ${mmss(sec)}</a>`;
+
+        ingHtml.push(`
+          <div class="ing-row">
+            <div><strong>${esc(amountText)}</strong> ${esc(ing.name)} <span class="badge ${badgeClass}">${esc(badgeLabel)}</span>${tsHtml}</div>
+            ${rangeHtml}
+            <div class="reason">${esc(ing.reasoning || "")}</div>
+            ${imgHtml}
+          </div>`);
+
+        if (ing.base_amount > 0) {
+          compareHtml.push(`
+            <tr>
+              <td>${esc(ing.name)}</td>
+              <td><code>${esc(ing.scale_type)}</code></td>
+              <td>${esc(formatQty(naive, ing.unit))}</td>
+              <td><strong>${esc(formatQty(smart, ing.unit))}</strong></td>
+            </tr>`);
+        }
+      });
+
+      document.getElementById("ingredients-list").innerHTML = ingHtml.join("");
+      document.getElementById("compare-body").innerHTML = compareHtml.join("");
+
+      document.getElementById("steps-list").innerHTML = currentRecipe.steps.map((s) => {
+        const sec = s.timestamp_sec || 0;
+        const dur = s.duration_min ? ` <span style="color:var(--muted);font-size:12px;">(~${esc(trimNum(s.duration_min, 1))} min)</span>` : "";
+        const thumb = s.evidence_frame
+          ? `<img class="step-thumb" src="${esc(s.evidence_frame)}" data-seek="${sec}" alt="frame at ${mmss(sec)}" />` : "";
+        return `
+          <div class="step-card">
+            <div><strong>Step ${esc(s.step_number)}:</strong> ${esc(s.instruction)}${dur}
+              <a href="#" class="ts-link" data-seek="${sec}">▶ ${mmss(sec)}</a></div>
+            ${s.sensory_cue ? `<div class="cue"><strong>Sensory Cue:</strong> ${esc(s.sensory_cue)}</div>` : ""}
+            ${thumb}
+          </div>`;
+      }).join("");
+    }
+
+    document.getElementById("servings-slider").addEventListener("input", renderRecipe);
+    document.getElementById("orig-servings").addEventListener("input", renderRecipe);
+
+    document.getElementById("go-btn").addEventListener("click", async () => {
+      const btn = document.getElementById("go-btn");
+      const status = document.getElementById("status");
+      const ytUrl = document.getElementById("yt-url").value.trim();
+      const fileInput = document.getElementById("video-file");
+
+      if (!ytUrl && !fileInput.files.length) {
+        status.textContent = "Please paste a YouTube link or choose a video file.";
+        return;
+      }
+
+      const form = new FormData();
+      if (fileInput.files.length) form.append("video_file", fileInput.files[0]);
+      else form.append("youtube_url", ytUrl);
+
+      btn.disabled = true;
+      status.textContent = "Reconstructing recipe, estimating vague amounts, and saving evidence frames... (can take up to a minute)";
+      document.getElementById("results").classList.add("hidden");
+
+      try {
+        const res = await fetch(`${API}/extract`, { method: "POST", body: form });
+        if (!res.ok) throw new Error(`Server returned ${res.status}`);
+        const data = await res.json();
+        if (!data.is_recipe) {
+          status.textContent = data.message || "Could not extract a recipe.";
+          return;
+        }
+        currentRecipe = data;
+        document.getElementById("dish-title").textContent = data.title;
+
+        const embed = document.getElementById("video-embed");
+        if (data.video_url) {
+          embed.innerHTML = `<video id="local-player" controls playsinline style="width:100%;max-height:320px;border-radius:10px;background:#000;" src="${esc(data.video_url)}"></video>`;
+        } else if (data.video_id) {
+          embed.innerHTML = `<iframe id="yt-player" width="100%" height="240" style="border-radius:10px;border:none;" src="https://www.youtube.com/embed/${encodeURIComponent(data.video_id)}?enablejsapi=1&playsinline=1" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+        } else {
+          embed.innerHTML = "";
+        }
+
+        const base = data.base_servings || 4;
+        document.getElementById("orig-servings").value = base;
+        document.getElementById("servings-slider").value = base;
+        document.getElementById("orig-basis").textContent =
+          data.servings_basis === "stated" ? "(stated in the video)" : "(our guess, edit if you know better)";
+
+        renderRecipe();
+        document.getElementById("results").classList.remove("hidden");
+        status.textContent = "";
+      } catch (err) {
+        status.textContent = `Could not complete the request (${err.message}). Is the server running on port 8000?`;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>

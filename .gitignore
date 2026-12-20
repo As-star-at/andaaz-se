@@ -1,0 +1,12 @@
+# secrets
+.env
+*.pem
+
+# runtime data (uploads and extracted frames)
+andaaz_data/
+
+# python
+venv/
+.venv/
+__pycache__/
+*.pyc
