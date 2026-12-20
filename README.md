@@ -2,7 +2,7 @@
 
 Built for the AWS Winter Hacks hackathon.
 
-**Live demo:** `<ADD YOUR DEPLOYED URL HERE>`
+**Live demo:** `https://files-victory-asp-accordingly.trycloudflare.com/`
 
 ## The problem
 
@@ -42,19 +42,9 @@ Browser (mobile or desktop)  ->  FastAPI server  ->  Gemini (multimodal)
 
 ## Built on AWS
 
-`<UPDATE THIS SECTION WITH WHAT YOU ACTUALLY USED, e.g.:>`
 - Amazon EC2 runs the FastAPI app (public URL above)
-
-## Run locally
-
-```bash
-pip install -r requirements.txt
-export GEMINI_API_KEY=your_key_here        # Windows PowerShell: $env:GEMINI_API_KEY="your_key_here"
-uvicorn server:app --host 0.0.0.0 --port 8000
-```
-
-Open `http://localhost:8000` (not the HTML file directly). From a phone on the same Wi-Fi, use
-`http://<your-laptop-ip>:8000`.
+- Polly used to generate voice cues for the user
+- Trycloudflared used for making an HTTPS link for deployed project
 
 ## Safety notes
 
