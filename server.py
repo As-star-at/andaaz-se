@@ -389,3 +389,136 @@ def extract_recipe(
             return {"is_recipe": False, "message": f"Could not analyze video (no captions and video URI failed): {e}"}
 
     return {"is_recipe": False, "message": "Please paste a YouTube link or upload a video file."}
+
+# ===== AMAZON POLLY VOICE BLOCK =====
+# Paste this at the very BOTTOM of server.py (it uses `app` and `DATA_DIR`, which already exist there).
+# Also add `boto3` to requirements.txt. The server still starts without boto3: /speak then returns 503
+# and the page falls back to the browser's built-in voice.
+
+import time
+import hashlib
+from xml.sax.saxutils import escape as xml_escape
+from fastapi import Request
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+try:
+    import boto3
+    from botocore.exceptions import BotoCoreError, ClientError
+except ImportError:  # boto3 not installed
+    boto3 = None
+    BotoCoreError = ClientError = Exception
+
+AUDIO_DIR = DATA_DIR / "audio"
+AUDIO_DIR.mkdir(parents=True, exist_ok=True)
+app.mount("/audio", StaticFiles(directory=str(AUDIO_DIR)), name="audio")
+
+POLLY_REGION = os.getenv("POLLY_REGION") or os.getenv("AWS_REGION") or os.getenv("AWS_DEFAULT_REGION") or "ap-southeast-2"
+# Voices are tried in order; the first one the region supports is used. Override with POLLY_VOICE / POLLY_ENGINE.
+POLLY_VOICES = [("Kajal", "neural"), ("Aditi", "standard")]
+if os.getenv("POLLY_VOICE"):
+    POLLY_VOICES = [(os.getenv("POLLY_VOICE"), os.getenv("POLLY_ENGINE", "standard"))] + POLLY_VOICES
+
+SPEAK_MAX_CHUNKS = 80
+SPEAK_MAX_CHUNK_CHARS = 500
+SPEAK_MAX_TOTAL_CHARS = 2800      # Polly's limit is 3000 billed characters per request
+SPEAK_LIMIT, SPEAK_WINDOW = 30, 3600   # new (uncached) syntheses allowed per IP per hour
+
+_polly_client = None
+_speak_hits = {}
+
+
+def get_polly():
+    global _polly_client
+    if _polly_client is None:
+        _polly_client = boto3.client("polly", region_name=POLLY_REGION)
+    return _polly_client
+
+
+def allow_speak(ip: str) -> bool:
+    now = time.time()
+    hits = [t for t in _speak_hits.get(ip, []) if now - t < SPEAK_WINDOW]
+    if len(hits) >= SPEAK_LIMIT:
+        _speak_hits[ip] = hits
+        return False
+    hits.append(now)
+    _speak_hits[ip] = hits
+    return True
+
+
+def synthesize_with_marks(ssml: str, n_chunks: int):
+    """Return (mp3_bytes, start_ms_per_chunk, voice_name). Tries each configured voice in order."""
+    polly = get_polly()
+    last_err = None
+    for voice, engine in POLLY_VOICES:
+        try:
+            audio = polly.synthesize_speech(
+                Text=ssml, TextType="ssml", OutputFormat="mp3", VoiceId=voice, Engine=engine
+            )["AudioStream"].read()
+            raw = polly.synthesize_speech(
+                Text=ssml, TextType="ssml", OutputFormat="json", SpeechMarkTypes=["ssml"],
+                VoiceId=voice, Engine=engine,
+            )["AudioStream"].read().decode("utf-8")
+        except ClientError as e:
+            if e.response.get("Error", {}).get("Code") == "ValidationException":
+                last_err = e          # this voice/engine isn't available here, try the next one
+                continue
+            raise
+        times = {}
+        for line in raw.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            mark = json.loads(line)
+            val = str(mark.get("value", ""))
+            if mark.get("type") == "ssml" and val.startswith("c") and val[1:].isdigit():
+                times[int(val[1:])] = int(mark.get("time", 0))
+        marks, prev = [], 0
+        for i in range(n_chunks):
+            prev = times.get(i, prev)
+            marks.append(prev)
+        return audio, marks, voice
+    raise last_err or RuntimeError("No Polly voice available")
+
+
+class SpeakRequest(BaseModel):
+    chunks: list[str]
+
+
+@app.post("/speak")
+def speak(req: SpeakRequest, request: Request):
+    """Turn the list of spoken pieces into ONE mp3 plus the start time (ms) of each piece."""
+    if boto3 is None:
+        return JSONResponse({"error": "Polly is not available on this server."}, status_code=503)
+
+    chunks = [" ".join(c.split()) for c in req.chunks]
+    if not chunks or len(chunks) > SPEAK_MAX_CHUNKS or any((not c) or len(c) > SPEAK_MAX_CHUNK_CHARS for c in chunks):
+        return JSONResponse({"error": "Invalid text for speech."}, status_code=400)
+    if sum(len(c) for c in chunks) > SPEAK_MAX_TOTAL_CHARS:
+        return JSONResponse({"error": "That summary is too long for one audio clip."}, status_code=413)
+
+    voices_tag = ",".join(f"{v}:{e}" for v, e in POLLY_VOICES)
+    key = hashlib.sha1(("\n".join(chunks) + "|" + voices_tag + "|" + POLLY_REGION).encode("utf-8")).hexdigest()[:24]
+    mp3_path, meta_path = AUDIO_DIR / f"{key}.mp3", AUDIO_DIR / f"{key}.json"
+
+    # Same text again: serve the saved audio, no Polly call
+    if mp3_path.exists() and meta_path.exists():
+        return json.loads(meta_path.read_text(encoding="utf-8"))
+
+    ip = request.client.host if request.client else "unknown"
+    if not allow_speak(ip):
+        return JSONResponse({"error": "Too many voice requests. Please try again later."}, status_code=429)
+
+    ssml = "<speak>" + "".join(
+        f'<mark name="c{i}"/>{xml_escape(c)}<break time="350ms"/>' for i, c in enumerate(chunks)
+    ) + "</speak>"
+    try:
+        audio, marks, voice = synthesize_with_marks(ssml, len(chunks))
+    except (BotoCoreError, ClientError, RuntimeError) as e:
+        print(f"[speak] Polly failed: {e}")
+        return JSONResponse({"error": "Voice generation failed."}, status_code=502)
+
+    meta = {"audio_url": f"/audio/{key}.mp3", "marks": marks, "voice": voice}
+    mp3_path.write_bytes(audio)
+    meta_path.write_text(json.dumps(meta), encoding="utf-8")
+    return meta
